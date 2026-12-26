@@ -173,11 +173,11 @@ let vignetteGrad = null; // cached edge-darkening gradient, invalidated on resiz
 /*[via]*/
 // ---- hidden easter-egg state (all in-memory, session only) ----
 const egg = {
-  active: false, jszipLoaded: false, inGif: false,
-  gifs: [],          // object URLs (shuffled at load)
-  deck: [],          // draw queue; refilled (reshuffled) when emptied
+  active: false, inGif: false, loadId: 0,
+  gifs: [],          // object URLs, growing while the ZIP is read
+  deck: [],          // not seen yet; refilled when emptied
   clickCount: 0, clickT: 0,
-  gifTimer: null, resultTimer: null, previewTimer: null,
+  gifTimer: null, resultTimer: null, lastGif: null,
   // per-run:
   pumpIndex: 0, pumpCount: 0, lastDuration: 0, longest: 0,
   // session:
@@ -373,7 +373,8 @@ function setupWorld() {
   for (const p of pools) for (let i = 0; i < 11; i++) {
     const a = i / 11 * 6.28 + rand(-0.2, 0.2), rr = p.r * p.wob[Math.floor((a + 6.28) / 6.28 * 14) % 14] + rand(16, 24);
     if (a > 1.1 && a < 2.05) continue; // keep the label readable
-    put(p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr, pick(["reed", "reed", "stone", "tuft", "flower"]), rand(0.8, 1.15));
+    //[metti] put(p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr, pick(["reed", "reed", "stone", "tuft", "flower"]), rand(0.8, 1.15));
+    put(p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr, pick(egg.active ? ["flower", "tuft", "flower"] : ["reed", "reed", "stone", "tuft", "flower"]), rand(0.8, 1.15)); /*[riga]*/
   }
 }
 
@@ -1080,7 +1081,9 @@ function showCards() {
   for (const e of cards) {
     const div = document.createElement("div"); div.className = "card " + e.cat;
     const catName = e.cat === "off" ? "OFFENSE" : e.cat === "def" ? "DEFENSE" : "UTILITY";
-    div.innerHTML = `<div class="card-icon">${icon(e.id)}</div><div class="card-cat">${catName}</div><div class="card-name">${e.name}</div><div class="card-desc">${e.desc}</div>`;
+    //[metti] div.innerHTML = `<div class="card-icon">${icon(e.id)}</div><div class="card-cat">${catName}</div><div class="card-name">${e.name}</div><div class="card-desc">${e.desc}</div>`;
+    const gt = egg.active && GIRL_CARDS[e.id] || e; /*[riga]*/
+    div.innerHTML = `<div class="card-icon">${icon(e.id)}</div><div class="card-cat">${catName}</div><div class="card-name">${gt.name}</div><div class="card-desc">${gt.desc}</div>`; /*[riga]*/
     div.onclick = () => selectCard(e, div);
     cardsEl.appendChild(div);
   }
@@ -1794,7 +1797,8 @@ function drawPlayer() {
   let d = ((player.face - pv.a + Math.PI * 3) % TAU + TAU) % TAU - Math.PI; pv.a += d * 0.28;
   const pumping = pumpHeld && nearestPool(), t = activeTank(), moving = player.walk !== pv.walk; pv.walk = player.walk;
   const o = { fx: Math.cos(pv.a), fy: Math.sin(pv.a), aim: Math.atan2(lastAim.y, lastAim.x), walk: player.walk, moving, blocks: t.blocks, cap: t.cap, rec: clamp(player.fireCd / 0.18, 0, 1), hurt: player.hurtFlash > 0 };
-  const wade = pools.find(p => !p.empty && dist(player.x, player.y + 10, p.x, p.y) < p.r * 0.9 * (p.lv || 1)); // knee-deep in a pond
+  //[metti] const wade = pools.find(p => !p.empty && dist(player.x, player.y + 10, p.x, p.y) < p.r * 0.9 * (p.lv || 1)); // knee-deep in a pond
+  const wade = pools.find(p => !egg.active && !p.empty && dist(player.x, player.y + 10, p.x, p.y) < p.r * 0.9 * (p.lv || 1)); // knee-deep in a pond /*[riga]*/
   if (!wade) groundShadow(x, y + r + 2, r * 1.15, 0.38);
   ctx.save(); if (wade) { ctx.beginPath(); ctx.rect(x - 70, y - 80, 140, 91); ctx.clip(); } ctx.translate(x, y);
   if (player.dashTimer > 0) { const a = Math.atan2(player.dashVY, player.dashVX); for (let i = 0; i < 5; i++) { const q = (i - 2) * 7; stroke(poly([[-Math.cos(a) * 18 - Math.sin(a) * q, -Math.sin(a) * 18 + Math.cos(a) * q], [-Math.cos(a) * (46 + (i % 2) * 16) - Math.sin(a) * q, -Math.sin(a) * (46 + (i % 2) * 16) + Math.cos(a) * q]], true), "rgba(255,255,255,.6)", 2.5); } }
@@ -1859,6 +1863,7 @@ function paintChunk(cx, cy) {
       else { const col = PAL.petal[Math.floor(k * 100) % 4]; for (let j = 0; j < 3; j++) { ctx.fillStyle = PAL.bladeDk; ctx.fill(ell(x + (j * 5 - 5) * s + 0.7, y + (j % 2) * 4 + 1, 1.8)); ctx.fillStyle = col; ctx.fill(ell(x + (j * 5 - 5) * s, y + (j % 2) * 4, 1.6)); } }
     }
     for (const p of pools) if (hit(p.x, p.y, p.r + 60)) { // pond banks
+      if (egg.active) { ctx.fillStyle = alpha(PAL.dk2, 0.7); ctx.fill(ell(p.x, p.y + 14, 96, 60)); continue; } /*[riga]*/
       blobPath(p.x, p.y + 3, p.r + 25, p.wob); ctx.fillStyle = PAL.dk2; ctx.fill();
       blobPath(p.x, p.y, p.r + 18, p.wob); ctx.fillStyle = PAL.pathDk; ctx.fill();
       blobPath(p.x, p.y, p.r + 14, p.wob); ctx.fillStyle = PAL.sand; ctx.fill();
@@ -1980,6 +1985,106 @@ function drawRain(x, y, r, col) {
   for (let i = 0; i < 16; i++) { const q = (VT * 2.1 + i * 0.37) % 1, rx = x - r * 0.72 + (i * 53 % 100) / 100 * r * 1.44, y0 = y - r * 0.75, ry = y0 + q * r * 1.35; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 2, ry + 10); ctx.stroke(); if (q > 0.86) { ctx.beginPath(); ctx.ellipse(rx - 2, y0 + r * 1.45, 6, 2.6, 0, 0, TAU); ctx.stroke(); } } ctx.globalAlpha = 1;
   INK = 2; ctx.translate(x, y - r * 0.72 + b); ink(svg(`M-50 0 q-14 -4 -9 -18 q6 -11 20 -8 q6 -21 29 -20 q21 1 25 18 q17 -7 26 5 q8 14 -7 23 Z`), "#e6eefc", { sh: 7, dark: "rgba(110,135,190,.6)", hi: 2 }); ctx.restore();
 }
+
+/*[via]*/
+/* ---------------------------------------------------------------------------
+   21d-bis. COLOUR GIRLS — they stand where the ponds were. Grown-ups in long
+   coats, each with her own hair. The colour drains from the top as the tank
+   takes it; once grey they nap under a blanket until the rain repaints them.
+   --------------------------------------------------------------------------- */
+const GIRL_CARDS = { poolvol: { name: "Brighter Girls", desc: "+35% color per girl" }, raincd: { name: "Rain Caller", desc: "-30% girls' nap time" } };
+const GIRL_SKIN = ["#f7c9a0", "#b97a50", "#8a5738", "#fbd9bd", "#a56a44", "#e6ae86"];
+const greyOf = c => { const v = rgbOf(c), l = Math.round(74 + (v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11) * 0.56); return `rgb(${l},${l},${Math.min(255, l + 7)})`; };
+function girlHair(v, c, sw) { // everything behind the face; origin = centre of the head
+  const o = { line: "#1d1030", sh: 2.2, hi: 1.1 };
+  if (v === 0) ink(svg(`M-10 -6 C-15 4 -11 12 -16 ${24 + sw} C-10 ${31 + sw} -5 25 0 27 C5 25 10 ${31 - sw} 16 ${24 - sw} C11 12 15 4 10 -6 C6 -14 -6 -14 -10 -6 Z`), c, o);
+  else if (v === 1) { ink(svg(`M5 -9 C17 -17 23 -4 ${19 + sw} 7 C${17 + sw} 14 ${22 + sw} 19 ${17 + sw * 1.5} 26 C${11 + sw} 20 11 10 11 3 Z`), c, o); ink(ell(0, -1.5, 11, 11), c, o); }
+  else if (v === 2) ink(svg("M-10 -7 C-16 0 -15 9 -13.500 12.500 Q-7 15 0 11 Q7 15 13.500 12.500 C15 9 16 0 10 -7 C5 -14 -5 -14 -10 -7 Z"), c, o);
+  else if (v === 3) { for (const s of [-1, 1]) ink(ell(s * 9.5, -11.5, 6, 5.8), c, o); ink(ell(0, -1.5, 11.2, 11), c, o); }
+  else if (v === 4) ink(scallop(0, -3, 15.5, 14.5, 11, 0.22, 0.2), c, o);
+  else { ink(ell(0, -1.5, 11.2, 11), c, o); }
+}
+function girlFace(v, skin, c, band, closed, look, smile) {
+  const face = svg("M-8.800 -3 C-9 5 -4.500 10 0 10 C4.500 10 9 5 8.800 -3 C8 -10 -8 -10 -8.800 -3 Z"), dark = "#241433";
+  ink(face, skin, { line: "#1d1030", sh: 1.6 });
+  for (const s of [-1, 1]) {
+    const x = s * 4 + look * 0.9, y = 1.6; ctx.fillStyle = "rgba(255,100,120,.38)"; ctx.fill(ell(x + s * 1.6, y + 3.1, 1.9, 1.1));
+    if (closed) stroke(svg(`M${x - 2} ${y} Q${x} ${y + 1.900} ${x + 2} ${y} M${x + s * 2} ${y} l${s * 0.9} .8`), dark, 1.1);
+    else { ctx.fillStyle = dark; ctx.fill(ell(x, y, 1.6, 2.2)); ctx.fillStyle = "#fff"; ctx.fill(ell(x - 0.5, y - 0.8, 0.65)); stroke(svg(`M${x - s * 1.500} ${y - 2.300} Q${x + s * 0.700} ${y - 3.400} ${x + s * 2.600} ${y - 1.500}`), dark, 0.9); }
+  }
+  stroke(svg(smile ? "M-2 5.800 Q0 7.900 2 5.800" : "M-1.200 6.400 Q0 7 1.200 6.400"), "#8a3344", 1);
+  const o = { line: "#1d1030", lw: 1.1, sh: 1.2, hi: 0.9 };
+  if (v === 2) ink(svg("M-10 -1 C-11 -12 11 -12 10 -1 Q8 -3.500 5 -3 Q2 -4 0 -3 Q-3 -4 -5 -3 Q-8 -3.500 -10 -1 Z"), c, o);
+  else if (v === 4) ink(scallop(0, -8.6, 10.5, 4.6, 9, 0.24, 0.3), c, o);
+  else ink(svg("M-10.400 1.500 C-12 -13 12 -13 10.400 1.500 Q9.500 -4 3.500 -7 Q-2 -2.500 -8 -2.500 Q-9.800 -1.500 -10.400 1.500 Z"), c, o);
+  if (v === 1 || v === 3) stroke(svg("M-9.800 -6 Q0 -13.500 9.800 -6"), band, 2);
+  if (v === 0 || v === 5) ink(scallop(7.5, -6.5, 2.6, 2.6, 5, 0.7), band, { line: "#1d1030", lw: 0.9 });
+}
+function girlBraid(c, band, sw) { for (let i = 0; i < 5; i++) ink(ell(8.5 + sw * i * 0.12, 9 + i * 5, 3.9 - i * 0.35, 3.3), c, { line: "#1d1030", lw: 1.1, sh: 1 }); ink(rrect(6.6 + sw * 0.55, 31, 3.8, 2.8, 1), band, { line: "#1d1030", lw: 0.9 }); }
+function girlTones(p, col, f) {
+  const v = p.gv; return { v, skin: f(GIRL_SKIN[v]), coat: f(col), trim: f(tintc(col, 0.62)), boot: f(shade(col, 0.42)), hair: f(v % 2 ? shade(col, 0.3) : tintc(col, 0.34)), brass: f("#ffd46b") };
+}
+// origin = ground between the feet, about 96 units tall
+function girlAwake(k, o) {
+  const L = "#1d1030", t = o.t, sw = Math.sin(t * 1.7) * 1.6, dy = Math.sin(t * 2.3) * 0.7; INK = 1.4;
+  for (const s of [-1, 1]) ink(rrect(s * 5.6 - 4, -15, 8, 15, 3), k.boot, { line: L, sh: 1.6, hi: 0.8 });
+  ctx.translate(0, dy);
+  ctx.save(); ctx.translate(sw * 0.35, -82); ctx.rotate(sw * 0.012); girlHair(k.v, k.hair, sw); ctx.restore();
+  const wave = o.near ? -1.25 + Math.sin(t * 9) * 0.28 : 0.45 + sw * 0.04; // she waves when you can reach her
+  const arm = [[-8, -67], [-8 - Math.cos(wave) * 10, -67 + Math.sin(wave) * 10 + 2], [-8 - Math.cos(wave) * 13 - (o.near ? 1 : -2), -67 + Math.sin(wave) * 21]];
+  const coat = svg(`M-8.500 -70 Q-11 -61 -7.500 -52 C-11 -38 -16 -26 ${-18 + sw} -12 Q0 -6 ${18 + sw} -12 C16 -26 11 -38 7.500 -52 Q11 -61 8.500 -70 Q0 -74 -8.500 -70 Z`);
+  limb(arm, 5.2, k.coat, L); ink(ell(arm[2][0], arm[2][1], 3.1), k.skin, { line: L, lw: 1.2 });
+  ink(coat, k.coat, { line: L, sh: 4, hi: 1.6 });
+  ctx.save(); ctx.clip(coat); stroke(svg(`M${-20 + sw} -15.500 Q0 -9.500 ${20 + sw} -15.500`), k.trim, 3.4); stroke(svg(`M0 -70 L${sw * 0.6} -10`), alpha(L, 0.45), 1.1); stroke(svg("M-9 -52 Q0 -50 9 -52"), k.boot, 3); ctx.restore();
+  ctx.fillStyle = k.brass; for (const y of [-63, -57, -44, -36]) ctx.fill(ell(3, y, 1.2)); ink(rrect(-2.4, -53.6, 4.8, 4.4, 1), k.brass, { line: L, lw: 0.8 });
+  ink(svg("M-8 -72 Q0 -76 8 -72 Q9.500 -67 5 -66 Q0 -64.500 -5 -66 Q-9.500 -67 -8 -72 Z"), k.trim, { line: L, sh: 1.4 });
+  // watering can on her hip
+  ctx.save(); ctx.translate(17, -43); ctx.rotate(sw * 0.02); stroke(svg("M-5 -5 Q0 -15 5 -5"), L, 4.2); stroke(svg("M-5 -5 Q0 -15 5 -5"), k.trim, 1.8);
+  ink(svg("M6 3 L15 -7 L17.500 -5 L8 7 Z"), k.trim, { line: L, lw: 1.2 }); ink(ell(16.8, -6.6, 3.2, 2, 0.8), k.brass, { line: L, lw: 1 }); ink(svg("M-7 -5 L7 -5 L8.500 9 Q0 11.500 -8.500 9 Z"), k.trim, { line: L, sh: 2, hi: 1 }); ctx.restore();
+  limb([[8, -67], [17, -60], [17, -52.5]], 5.2, k.coat, L); ink(ell(17, -52, 3), k.skin, { line: L, lw: 1.2 });
+  ctx.save(); ctx.translate(sw * 0.35, -82); ctx.rotate(sw * 0.012); girlFace(k.v, k.skin, k.hair, k.trim, o.t % 3.7 < 0.13, o.look, true); if (k.v === 5) girlBraid(k.hair, k.trim, sw); ctx.restore();
+}
+function girlAsleep(k, o) {
+  const L = "#1d1030", b = Math.sin(o.t * 1.5) * 1.5; INK = 1.4;
+  ink(rrect(-50, -11, 34, 13, 6.5), k.trim, { line: L, sh: 2.4, hi: 1.2 }); // pillow
+  ctx.save(); ctx.translate(-32, -17 - b * 0.15); ctx.rotate(-1.12); girlHair(k.v, k.hair, 0); girlFace(k.v, k.skin, k.hair, k.trim, true, 0, false); ctx.restore();
+  for (const y of [-9, -3]) ink(rrect(40, y - 3, 12, 7, 3), k.boot, { line: L, sh: 1.4 });
+  const q = svg(`M-22 3 C-25 -10 -20 ${-20 - b} -8 ${-21 - b} C4 ${-22 - b} 12 ${-19 - b} 22 ${-20 - b * 0.6} C36 -20 45 -12 45 0 Q45 5 39 5 L-15 5 Q-21 5 -22 3 Z`);
+  ink(q, k.coat, { line: L, sh: 4, hi: 1.6 }); ctx.save(); ctx.clip(q);
+  for (const x of [-4, 12, 28]) stroke(svg(`M${x} -27 Q${x + 7} -10 ${x + 1} 8`), k.trim, 2.6); stroke(svg("M-26 5 Q-26 -14 -12 -24"), k.trim, 6); ctx.restore();
+  ink(ell(-20, -8, 3.4, 2.8), k.skin, { line: L, lw: 1.2 });
+}
+function girlBed(p) { // a round flower bed, grey while she naps
+  if (!onScreen(p.x, p.y, 150)) return;
+  if (p.gv === undefined) p.gv = pools.indexOf(p) % GIRL_SKIN.length;
+  const rain = p.empty && p.raining > 0, want = p.empty ? (rain ? 1 - p.raining / 2.2 : 0) : clamp(p.vol / p.max, 0, 1);
+  p.lv = p.lv === undefined || rain ? want : p.lv + (want - p.lv) * 0.08;
+  const x = sx(p.x), y = sy(p.y) + 14, col = waterColorHex(rain ? p.refillTo : p.color);
+  const bed = c => bake("bed" + c, 190, 130, () => { INK = 1;
+    ctx.fillStyle = alpha(c, 0.16); ctx.fill(ell(0, 0, 80, 48)); ctx.fillStyle = alpha(c, 0.2); ctx.fill(ell(0, 2, 60, 34));
+    for (let i = 0; i < 22; i++) { const a = i / 22 * TAU, q = 1 + (i * 37 % 10 - 5) * 0.018, fx = Math.cos(a) * 77 * q, fy = Math.sin(a) * 46 * q, s = 0.8 + (i * 13 % 5) * 0.09; if (i % 3 === 2) { ink(svg(`M${fx} ${fy} q-7 -3 -8 -9 q8 1 8 9 q1 -8 8 -9 q-1 7 -8 9 Z`), mixc(PAL.leaf[1], c, 0.25), { sh: 1 }); continue; } ink(scallop(fx, fy, 4.6 * s, 4.1 * s, 5, 0.75, i), i % 2 ? c : tintc(c, 0.45), { sh: 1.2 }); ink(ell(fx, fy, 1.8 * s), tintc(c, 0.8), { lw: 0.6 }); }
+  });
+  stamp(bed(greyOf(col)), x, y); if (p.lv > 0.01) { ctx.globalAlpha = clamp(p.empty ? p.lv : 1, 0, 1); stamp(bed(col), x, y); ctx.globalAlpha = 1; }
+}
+function drawGirl(p) {
+  const x = sx(p.x), y = sy(p.y) + 26, t = VT + p.gv * 1.3, rain = p.empty && p.raining > 0, col = waterColorHex(rain ? p.refillTo : p.color);
+  const nap = p.empty && !(rain && p.raining < 0.9) ? 1 : 0; p.nap = p.nap === undefined ? nap : clamp(p.nap + Math.sign(nap - p.nap) * 0.05, 0, 1);
+  if (p.wasOut && !p.empty) p.joy = VT; p.wasOut = p.empty;
+  const joy = p.joy === undefined ? 9 : VT - p.joy, hop = joy < 0.9 ? Math.abs(Math.sin(joy / 0.9 * TAU)) * 13 * (1 - joy / 0.9 * 0.5) : 0, down = p.nap > 0.5, sq = down ? p.nap * 2 - 1 : 1 - p.nap * 2;
+  const live = player && G.state !== "menu", near = live && !p.empty && dist(player.x, player.y, p.x, p.y) < p.r + player.radius + 46, look = live ? clamp((player.x - p.x) / 90, -1, 1) : 0;
+  const hid = live && !down && Math.abs(player.x - p.x) < 26 && player.y < p.y + 12 && player.y > p.y - 78; p.see = p.see === undefined ? 1 : p.see + ((hid ? 0.45 : 1) - p.see) * 0.15;
+  groundShadow(x, y + 1, down ? 48 : 21 - hop * 0.4, 0.4); if (!p.empty) glowDot(x, y - 44, 74, col, 0.2);
+  const S = 1.08, top = down ? 34 : 100, o = { t, near: near || joy < 0.9, look };
+  const paint = f => { ctx.save(); if (down) girlAsleep(girlTones(p, col, f), o); else girlAwake(girlTones(p, col, f), o); ctx.restore(); };
+  ctx.save(); ctx.globalAlpha = p.see; ctx.translate(x, y - hop); ctx.scale(S * (1 + (1 - sq) * 0.18), S * (0.35 + 0.65 * sq));
+  if (p.lv < 0.985) paint(greyOf);
+  if (p.lv > 0.015) { if (p.lv < 0.985) { const h = -top * p.lv + 3, w = new Path2D(); w.moveTo(-90, 20); for (let i = -90; i <= 90; i += 6) w.lineTo(i, h + Math.sin(i * 0.16 + VT * 3) * 2); w.lineTo(90, 20); w.closePath(); ctx.clip(w); } paint(c => c); }
+  ctx.restore();
+  if (joy < 0.9) { ctx.fillStyle = tintc(col, 0.5); ctx.globalAlpha = 1 - joy / 0.9; for (let i = 0; i < 9; i++) { const a = i / 9 * TAU, q = 34 + joy * 46; drawStar(x + Math.cos(a) * q, y - 48 + Math.sin(a) * q, 6, 2, 4); ctx.fill(); } ctx.globalAlpha = 1; }
+  if (down && !rain) for (let i = 0; i < 3; i++) { const q = (VT * 0.42 + i / 3) % 1; ctx.globalAlpha = Math.sin(q * Math.PI); inkText("z", x - 24 + q * 22 + Math.sin(q * 7) * 3, y - 36 - q * 34, 11 + q * 9, "#e8e6f2", { big: true, lw: 3.5 }); ctx.globalAlpha = 1; }
+  if (rain) drawRain(x, y - 58, 84, col); else if (live) labelPill(x, y + 24, p.empty ? Math.ceil(p.cooldown) + "s" : Math.ceil(p.vol) + "/" + p.max, p.empty ? "#d9d7e4" : "#ffffff", p.empty ? "#8c8a99" : col);
+}
+/*[fine]*/
 
 /* ---------------------------------------------------------------------------
    21e. PICKUPS
@@ -2128,7 +2233,8 @@ function drawMinimap() {
   INK = 2.4; ink(rrect(x0, y0, S, S, 14), "#24365f", { line: "#101a38" }); ctx.globalAlpha = 0.92; stamp(base, x0 + S / 2, y0 + S / 2); ctx.globalAlpha = 1;
   ctx.save(); ctx.clip(rrect(x0, y0, S, S, 14));
   const dot = (x, y, r, c) => { ctx.fillStyle = "#101a38"; ctx.beginPath(); ctx.arc(x0 + x * k, y0 + y * k, r + 1.1, 0, TAU); ctx.fill(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x0 + x * k, y0 + y * k, r, 0, TAU); ctx.fill(); };
-  for (const p of pools) dot(p.x, p.y, 3.9, p.empty ? "#6d5b4a" : waterColorHex(p.color));
+  //[metti] for (const p of pools) dot(p.x, p.y, 3.9, p.empty ? "#6d5b4a" : waterColorHex(p.color));
+  for (const p of pools) dot(p.x, p.y, 3.9, p.empty ? (egg.active ? "#9a98a6" : "#6d5b4a") : waterColorHex(p.color)); /*[riga]*/
   ctx.fillStyle = "#ff4f5f"; for (const e of enemies) if (!e.isBoss) { ctx.beginPath(); ctx.arc(x0 + e.x * k, y0 + e.y * k, 1.5, 0, TAU); ctx.fill(); }
   for (const c of chests) { const wt = c.requiredType && WATER_TYPES[c.requiredType]; INK = 1; ink(rrect(x0 + c.x * k - 2.4, y0 + c.y * k - 2, 4.8, 4, 1), wt ? wt.color : "#ffd24a", { line: "#101a38" }); }
   for (const e of enemies) if (e.isBoss) dot(e.x, e.y, 3.4 + Math.sin(VT * 6) * 0.7, "#ff2f55");
@@ -2142,7 +2248,8 @@ function drawMinimap() {
    --------------------------------------------------------------------------- */
 function drawScene() {
   drawGround(); drawWorldEdge();
-  for (const p of pools) drawPool(p);
+  //[metti] for (const p of pools) drawPool(p);
+  for (const p of pools) (egg.active ? girlBed : drawPool)(p); /*[riga]*/
   for (const s of splats) if (onScreen(s.x, s.y, 40)) drawSplat(s);
   const tall = [];
   for (const d of decos) if (onScreen(d.x, d.y, 100)) { if (TALL.has(d.kind)) tall.push([d.y + 8 * d.s, drawDeco, d]); else drawDeco(d); }
@@ -2151,6 +2258,7 @@ function drawScene() {
   for (const h of heartDrops) if (onScreen(h.x, h.y)) drawHeartDrop(h);
   for (const e of enemies) if (onScreen(e.x, e.y, e.radius * 2 + 30)) tall.push([e.y + e.radius * 0.85, drawEnemy, e]);
   if (player && G.state !== "menu") tall.push([player.y + 15, drawPlayer, player]);
+  if (egg.active) for (const p of pools) if (onScreen(p.x, p.y, 170)) tall.push([p.y + 26, drawGirl, p]); /*[riga]*/
   tall.sort((a, b) => a[0] - b[0]); for (const q of tall) q[1](q[2]); // whoever stands lower is in front
 }
 function render() {
@@ -2204,13 +2312,14 @@ function loop(now) {
 
 /*[via]*/
 /* ===========================================================================
-   23. EASTER EGG  (triple-click title -> load a .zip of GIFs -> pump resistance)
+   23. EASTER EGG  (triple-click title -> pick a .zip of GIFs -> pump resistance)
    =========================================================================== */
 function fisherYates(a) { return shuffle(a.slice()); }
+// a random one among those loaded so far, no repeats until all have been seen
 function nextGif() {
   if (!egg.gifs.length) return null;
-  if (!egg.deck.length) egg.deck = fisherYates(egg.gifs); // reshuffle the full deck
-  return egg.deck.shift();
+  if (!egg.deck.length) egg.deck = egg.gifs.filter(u => u !== egg.lastGif || egg.gifs.length === 1);
+  return egg.lastGif = egg.deck.splice(randInt(0, egg.deck.length - 1), 1)[0];
 }
 
 // triple-click the title — completely silent on the 1st/2nd click
@@ -2221,75 +2330,65 @@ function onTitleClick() {
   if (egg.clickCount >= 3) { egg.clickCount = 0; document.getElementById("egg-file").click(); }
 }
 
-function loadJSZip(cb) {
-  if (window.JSZip) return cb();
-  const s = document.createElement("script");
-  s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
-  s.onload = () => cb();
-  s.onerror = () => loaderMessage("Couldn't load the unpacker. Check your connection.");
-  document.head.appendChild(s);
-}
-function loaderMessage(msg) { document.getElementById("egg-counter").textContent = msg; }
-function setProgress(done, total) {
-  document.getElementById("egg-progress-fill").style.width = (total ? done / total * 100 : 0) + "%";
-  document.getElementById("egg-counter").textContent = `Loading ${done} / ${total} files…`;
-}
-
+// the run starts at once; the ZIP is unpacked behind the scenes, one GIF at a time
 function onEggFile(e) {
   const file = e.target.files && e.target.files[0];
   e.target.value = ""; // allow re-selecting the same file later
   if (!file) return;
-  // show the loader IMMEDIATELY, before any processing
-  document.getElementById("egg-progress-fill").style.width = "0%";
-  document.getElementById("egg-counter").textContent = "Loading 0 / 0 files…";
-  document.getElementById("egg-loader-title").textContent = "UNPACKING…";
-  document.getElementById("egg-preview").removeAttribute("src");
-  show("egg-loader");
-  loadJSZip(() => processZip(file));
+  egg.gifs.forEach(u => URL.revokeObjectURL(u));
+  egg.gifs = []; egg.deck = []; egg.lastGif = null;
+  egg.active = true; document.body.classList.add("egg");
+  startGame();
+  loadZip(file, ++egg.loadId);
 }
-
-function processZip(file) {
-  const urls = [];
-  // cycle a preview among already-loaded gifs every 5s while loading
-  let previewIdx = 0;
-  egg.previewTimer = setInterval(() => {
-    if (!urls.length) return;
-    document.getElementById("egg-preview").src = urls[previewIdx % urls.length];
-    previewIdx++;
-  }, 5000);
-
-  window.JSZip.loadAsync(file).then(zip => {
-    const entries = Object.keys(zip.files).map(k => zip.files[k]).filter(f => !f.dir && /\.gif$/i.test(f.name));
-    const total = entries.length;
-    if (!total) { clearInterval(egg.previewTimer); loaderMessage("No GIFs found in that ZIP."); return; }
-    setProgress(0, total);
-    let i = 0;
-    const step = () => {
-      if (i >= total) return finishLoad(urls);
-      entries[i].async("blob").then(blob => {
-        const url = URL.createObjectURL(blob);
-        urls.push(url);
-        if (urls.length === 1) document.getElementById("egg-preview").src = url; // first preview asap
-        i++; setProgress(i, total); step();
-      }).catch(() => { i++; setProgress(i, total); step(); });
-    };
-    step();
-  }).catch(() => { clearInterval(egg.previewTimer); loaderMessage("Could not read that ZIP file."); });
+async function loadZip(file, id) {
+  try {
+    let src = file, list = await zipEntries(src).catch(() => null);
+    if (!list) { src = new Blob([await file.arrayBuffer()]); list = await zipEntries(src); } // cloud files can't always be read in slices
+    list = fisherYates(list.filter(f => /\.gif$/i.test(f.name) && !/(^|\/)(\._|__MACOSX)/.test(f.name)));
+    for (const f of list) {
+      let blob = null; try { blob = await unzipEntry(src, f); } catch (err) { /* damaged entry: skip it */ }
+      if (id !== egg.loadId) return; // another ZIP was picked meanwhile
+      if (blob) { const u = URL.createObjectURL(blob); egg.gifs.push(u); egg.deck.push(u); }
+      await new Promise(ok => setTimeout(ok, 25)); // leave room for the game
+    }
+    if (!egg.gifs.length) eggToast("No GIFs found in that ZIP", 3000);
+  } catch (err) { if (id === egg.loadId) eggToast("Could not read that ZIP file", 3000); }
 }
-
-function finishLoad(urls) {
-  clearInterval(egg.previewTimer); egg.previewTimer = null;
-  egg.gifs = fisherYates(urls);  // Fisher-Yates shuffle at load time
-  egg.deck = [];
-  document.getElementById("egg-loader-title").textContent = "READY!";
-  document.getElementById("egg-counter").textContent = `Ready! ${urls.length} animations loaded.`;
-  document.getElementById("egg-progress-fill").style.width = "100%";
-  setTimeout(() => {
-    hide("egg-loader");
-    egg.active = true;
-    document.body.classList.add("egg");
-    startGame(); // transition to the game
-  }, 1500);
+// reads only the index at the end of the ZIP, so even a huge file opens at once
+async function zipEntries(f) {
+  const read = async (a, b) => new DataView(await f.slice(a, b).arrayBuffer()), big = (d, o) => Number(d.getBigUint64(o, true));
+  const base = Math.max(0, f.size - 65557), tail = await read(base, f.size); let e = tail.byteLength - 22;
+  while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("not a zip");
+  let size = tail.getUint32(e + 12, true), off = tail.getUint32(e + 16, true);
+  if (off === 0xffffffff || size === 0xffffffff || tail.getUint16(e + 10, true) === 0xffff) { // ZIP64
+    if (e >= 20 && tail.getUint32(e - 20, true) === 0x07064b50) { const at = big(tail, e - 12), z = await read(at, at + 56); size = big(z, 40); off = big(z, 48); }
+  }
+  const d = await read(off, off + size), out = [], txt = new TextDecoder();
+  for (let i = 0; i + 46 <= d.byteLength && d.getUint32(i, true) === 0x02014b50;) {
+    const n = d.getUint16(i + 28, true), x = d.getUint16(i + 30, true), c = d.getUint16(i + 32, true), full = d.getUint32(i + 24, true);
+    const o = { name: txt.decode(new Uint8Array(d.buffer, i + 46, n)), flags: d.getUint16(i + 8, true), method: d.getUint16(i + 10, true), size: d.getUint32(i + 20, true), at: d.getUint32(i + 42, true) };
+    for (let q = i + 46 + n, end = q + x; q + 4 <= end; q += 4 + d.getUint16(q + 2, true)) if (d.getUint16(q, true) === 1) {
+      let k = q + 4; if (full === 0xffffffff) k += 8; if (o.size === 0xffffffff) { o.size = big(d, k); k += 8; } if (o.at === 0xffffffff) o.at = big(d, k);
+    }
+    out.push(o); i += 46 + n + x + c;
+  }
+  return out;
+}
+async function unzipEntry(f, o) {
+  if (o.flags & 1) return null; // password-protected
+  const h = new DataView(await f.slice(o.at, o.at + 30).arrayBuffer()), a = o.at + 30 + h.getUint16(26, true) + h.getUint16(28, true), raw = f.slice(a, a + o.size);
+  if (o.method === 0) return new Blob([await raw.arrayBuffer()], { type: "image/gif" });
+  if (o.method !== 8) return null;
+  return new Blob([await new Response(raw.stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()], { type: "image/gif" });
+}
+function eggToast(text, ms) {
+  const res = document.getElementById("egg-pump-result");
+  res.textContent = text;
+  res.classList.remove("hidden"); void res.offsetWidth; res.classList.add("show");
+  if (egg.resultTimer) clearTimeout(egg.resultTimer);
+  egg.resultTimer = setTimeout(() => { res.classList.remove("show"); setTimeout(() => res.classList.add("hidden"), 300); }, ms);
 }
 
 // ---- pump resistance: show a GIF, freeze the game, wait out a hidden timer ----
@@ -2298,7 +2397,7 @@ function startEggPump() {
   const pool = nearestPool();
   const t = activeTank();
   if (!pool || pool.empty || pool.vol < 1 || tankCount(t) >= t.cap) return;
-  if (!egg.gifs.length) return;
+  if (!egg.gifs.length) { pumpHeld = true; return; } // nothing loaded yet: plain pump, the run never stalls
 
   const duration = (10 + egg.pumpIndex) * player.poolVolMult; // +1s per pump, scaled by capacity %
   egg.inGif = true;
@@ -2332,11 +2431,7 @@ function endEggPump(pool, duration) {
   setTimeout(() => { ov.classList.add("hidden"); document.getElementById("egg-gif").removeAttribute("src"); }, 360);
 
   // show the focus time briefly, then resume
-  const res = document.getElementById("egg-pump-result");
-  res.textContent = `Pumped for ${Math.round(duration)} seconds`;
-  res.classList.remove("hidden"); void res.offsetWidth; res.classList.add("show");
-  if (egg.resultTimer) clearTimeout(egg.resultTimer);
-  egg.resultTimer = setTimeout(() => { res.classList.remove("show"); setTimeout(() => res.classList.add("hidden"), 300); }, 1000);
+  eggToast(`Pumped for ${Math.round(duration)} seconds`, 1000);
 
   buildTankUI();
   show("hud");
@@ -2391,7 +2486,7 @@ document.getElementById("best-score").textContent = "Best: Wave " + G.bestWave;
 
 // hidden debug hook (?debug in the URL): read/poke live state from the console
 if (new URLSearchParams(location.search).has("debug")) {
-  window.__aqua = { get enemies() { return enemies; }, get player() { return player; }, get G() { return G; }, art: { BOSS_ART, CRITTERS, monsterArt }, spawnBoss, spawnEnemy, spawnChest, spawnColoredChest, get tank() { return activeTank(); } };
+  window.__aqua = { get enemies() { return enemies; }, get player() { return player; }, get G() { return G; }, art: { BOSS_ART, CRITTERS, monsterArt }, spawnBoss, spawnEnemy, spawnChest, spawnColoredChest, get pools() { return pools; }, get tank() { return activeTank(); } };
 }
 
 setupWorld();

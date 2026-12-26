@@ -272,21 +272,6 @@ body.egg #game-canvas { background: #0d0d0d; }
 body.egg .overlay:not(#main-menu) { background: rgba(18, 5, 13, 0.86); }
 body.egg .book-tab:not(.active) { background: #7a0f4e; }
 
-/* Loading overlay */
-#egg-loader { z-index: 35; }
-#egg-loader .menu-inner { width: min(92vw, 520px); }
-#egg-loader-title { font-size: clamp(22px, 6vw, 38px); letter-spacing: 2px; color: var(--ice); text-shadow: 0 0 18px var(--blue); }
-#egg-preview-wrap {
-  width: 100%; height: min(46vh, 280px); margin: 16px 0;
-  border: 3px solid var(--ice); border-radius: 14px; background: #000;
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-  box-shadow: 0 0 26px rgba(255, 77, 186, 0.5);
-}
-#egg-preview { max-width: 100%; max-height: 100%; display: block; }
-#egg-progress { height: 18px; border: 2px solid var(--white); border-radius: 10px; background: rgba(0, 0, 0, 0.5); overflow: hidden; }
-#egg-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #ff4dba, #e91e8c); transition: width 0.2s linear; }
-#egg-counter { margin-top: 10px; font-weight: 700; color: var(--ice); }
-
 /* GIF resistance overlay */
 #egg-gif-overlay {
   position: absolute; inset: 0; z-index: 40;
